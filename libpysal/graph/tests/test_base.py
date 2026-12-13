@@ -1459,11 +1459,12 @@ class TestBase:
             )
 
     def test_apply(self):
+        # Staten Island has no contiguous neighbor (isolate), so it gets NaN
         contig = graph.Graph.build_contiguity(self.nybb)
 
         # pandas built-in
         expected = pd.Series(
-            [1.62382200e09, 3.76087588e09, 3.68168493e09, 6.16961834e09, 3.68168493e09],
+            [np.nan, 3.76087588e09, 3.68168493e09, 6.16961834e09, 3.68168493e09],
             index=pd.Index(
                 ["Staten Island", "Queens", "Brooklyn", "Manhattan", "Bronx"],
             ),
@@ -1472,7 +1473,7 @@ class TestBase:
 
         # numpy
         expected = pd.Series(
-            [1.62382200e09, 1.18692629e09, 1.84084247e09, 1.93747835e09, 1.84084247e09],
+            [np.nan, 1.18692629e09, 1.84084247e09, 1.93747835e09, 1.84084247e09],
             index=pd.Index(
                 ["Staten Island", "Queens", "Brooklyn", "Manhattan", "Bronx"],
             ),
@@ -1483,7 +1484,7 @@ class TestBase:
 
         # lambda over geometry
         expected = pd.Series(
-            [2.06271959e09, 6.68788190e09, 7.57087991e09, 8.78957337e09, 7.57087991e09],
+            [np.nan, 6.68788190e09, 7.57087991e09, 8.78957337e09, 7.57087991e09],
             index=pd.Index(
                 ["Staten Island", "Queens", "Brooklyn", "Manhattan", "Bronx"],
             ),
@@ -1496,7 +1497,7 @@ class TestBase:
         # reduction over a dataframe
         expected = pd.DataFrame(
             [
-                [3.30470010e05, 1.62381982e09],
+                [np.nan, np.nan],
                 [1.56477261e06, 3.76087473e09],
                 [1.25564314e06, 3.68168433e09],
                 [2.10181756e06, 6.16961599e09],
@@ -1516,7 +1517,7 @@ class TestBase:
 
         # 1D array input
         expected = pd.Series(
-            [1.62382200e09, 3.76087588e09, 3.68168493e09, 6.16961834e09, 3.68168493e09],
+            [np.nan, 3.76087588e09, 3.68168493e09, 6.16961834e09, 3.68168493e09],
             index=pd.Index(
                 ["Staten Island", "Queens", "Brooklyn", "Manhattan", "Bronx"],
             ),
@@ -1528,7 +1529,7 @@ class TestBase:
         # 2D array input
         expected = pd.DataFrame(
             [
-                [3.30470010e05, 1.62381982e09],
+                [np.nan, np.nan],
                 [1.56477261e06, 3.76087473e09],
                 [1.25564314e06, 3.68168433e09],
                 [2.10181756e06, 6.16961599e09],
@@ -1545,6 +1546,25 @@ class TestBase:
             ),
             expected,
         )
+
+    def test_apply_isolates(self):
+        # isolates are stored as zero-weight self-loops; their own value must not
+        # be treated as a neighbor value
+        g = graph.Graph.from_dicts(
+            {"a": ["b"], "b": ["a", "c"], "c": ["b"], "d": []},
+        )
+        y = pd.Series([1.0, 2.0, 3.0, 100.0], index=["a", "b", "c", "d"])
+
+        result = g.apply(y, "mean")
+        expected = pd.Series([2.0, 2.0, 2.0, np.nan], index=g.unique_ids)
+        pd.testing.assert_series_equal(result, expected)
+        pd.testing.assert_series_equal(result, g.describe(y)["mean"], check_names=False)
+
+        # a real self-weight is a neighbor and is kept
+        self_weighted = g.assign_self_weight(1)
+        result = self_weighted.apply(y, "sum")
+        expected = pd.Series([3.0, 6.0, 5.0, 100.0], index=g.unique_ids)
+        pd.testing.assert_series_equal(result, expected)
 
     def test_aggregate(self):
         contig = graph.Graph.build_contiguity(self.nybb)

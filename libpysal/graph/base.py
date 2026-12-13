@@ -2972,15 +2972,19 @@ class Graph(SetOpsMixin):
         Returns
         -------
         Series | DataFrame
-            pandas object indexed by unique_ids
+            pandas object indexed by unique_ids. Isolates have no neighbors and
+            are returned as missing values (``NaN``).
         """
         if not isinstance(y, pd.Series | pd.DataFrame):
             y = pd.DataFrame(y) if hasattr(y, "ndim") and y.ndim == 2 else pd.Series(y)
-        grouper = y.take(self._adjacency.index.codes[1]).groupby(
-            self._adjacency.index.codes[0], sort=False
-        )
+        # isolates are stored as zero-weight self-loops; drop them so that their
+        # own value is not treated as a neighbor
+        index = self._adjacency.index
+        index = index[~index.get_level_values("focal").isin(self.isolates)]
+        grouper = y.take(index.codes[1]).groupby(index.codes[0], sort=False)
         result = grouper.apply(func, **kwargs)
-        result.index = self.unique_ids
+        result.index = self.unique_ids[result.index]
+        result = result.reindex(self.unique_ids)
         if isinstance(result, pd.Series):
             result.name = None
         return result
